@@ -207,7 +207,9 @@ export function EnhancedObjectDialog(props: PopoverProps | DialogProps): React.J
 
   const handleStackedDialogClose = useCallback(
     (closeAll?: boolean) => {
-      if (!closeAll && stack.length >= 2) {
+      // Only an explicit true closes every level. The header close button hands its click event
+      // to this handler, and that event is truthy, so a truthiness check would close all levels.
+      if (closeAll !== true && stack.length >= 2) {
         telemetry.log(NestedObjectOpened, {path: 'close_button'})
         close({toParent: true})
       } else {

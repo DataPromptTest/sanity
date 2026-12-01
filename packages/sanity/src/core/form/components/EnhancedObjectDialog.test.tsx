@@ -1,8 +1,13 @@
 import {type Path} from '@sanity/types'
-import {render} from '@testing-library/react'
+import {render, screen} from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 
-import {NestedDialogOpened} from '../studio/tree-editing/__telemetry__/nestedObjects.telemetry'
+import {
+  NestedDialogClosed,
+  NestedDialogOpened,
+  NestedObjectOpened,
+} from '../studio/tree-editing/__telemetry__/nestedObjects.telemetry'
 import {EnhancedObjectDialog} from './EnhancedObjectDialog'
 
 const close = vi.fn()
@@ -47,11 +52,40 @@ vi.mock('@sanity/ui', async (importActual) => ({
 // preserve the other real exports (e.g. Button used by DialogBreadcrumbs).
 vi.mock('../../../ui-components/dialog/Dialog', async (importActual) => ({
   ...((await importActual()) as Record<string, unknown>),
-  Dialog: ({children}: {children: React.ReactNode}) => <div data-testid="dialog">{children}</div>,
+  Dialog: ({
+    children,
+    onClose,
+  }: {
+    children: React.ReactNode
+    onClose?: (event?: unknown) => void
+  }) => (
+    <div data-testid="dialog">
+      <button type="button" data-testid="dialog-close" onClick={onClose}>
+        Close
+      </button>
+      <button type="button" data-testid="breadcrumb-close-all" onClick={() => onClose?.(true)}>
+        Close all
+      </button>
+      {children}
+    </div>
+  ),
 }))
 vi.mock('../../components/popoverDialog/PopoverDialog', async (importActual) => ({
   ...((await importActual()) as Record<string, unknown>),
-  PopoverDialog: ({children}: {children: React.ReactNode}) => <div>{children}</div>,
+  PopoverDialog: ({
+    children,
+    onClose,
+  }: {
+    children: React.ReactNode
+    onClose?: (event?: unknown) => void
+  }) => (
+    <div>
+      <button type="button" data-testid="popover-close" onClick={onClose}>
+        Close
+      </button>
+      {children}
+    </div>
+  ),
 }))
 vi.mock('../../presence/overlay/PresenceOverlay', async (importActual) => ({
   ...((await importActual()) as Record<string, unknown>),
@@ -218,5 +252,73 @@ describe('EnhancedObjectDialog: open telemetry', () => {
     rerender(objectDialog({path: ['arr', {_key: 'k'}]}))
 
     expect(log).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('EnhancedObjectDialog close handling', () => {
+  const nestedStack = [
+    {id: 'dialog-0', path: ['sections', {_key: 'a'}]},
+    {id: 'dialog-1', path: ['sections', {_key: 'a'}, 'photos', {_key: 'b'}]},
+  ]
+  const nestedPath = ['sections', {_key: 'a'}, 'photos', {_key: 'b'}] as Path
+
+  beforeEach(() => {
+    close.mockClear()
+    log.mockClear()
+  })
+
+  // Issue #1: the header close button hands its click event to onClose. With two dialogs open it
+  // must close only the current level. Before the handler fix this closed every level.
+  it('closes only the current level when the header close button passes its click event', async () => {
+    mockState = {isTop: true, stack: nestedStack}
+    render(objectDialog({path: nestedPath}))
+
+    await userEvent.click(screen.getByTestId('dialog-close'))
+
+    expect(close).toHaveBeenLastCalledWith({toParent: true})
+    expect(log).toHaveBeenLastCalledWith(NestedObjectOpened, {path: 'close_button'})
+  })
+
+  // Issue #1: the popover variant receives the same close handler and follows the same rule.
+  it('closes only the current level for the popover variant', async () => {
+    mockState = {isTop: true, stack: nestedStack}
+    render(
+      <EnhancedObjectDialog
+        type="popover"
+        header="Header"
+        width={1}
+        legacy_referenceElement={null}
+        onClose={() => undefined}
+      >
+        <ObjectInput path={nestedPath} />
+      </EnhancedObjectDialog>,
+    )
+
+    await userEvent.click(screen.getByTestId('popover-close'))
+
+    expect(close).toHaveBeenLastCalledWith({toParent: true})
+  })
+
+  // Issue #1: the breadcrumbs request close-all explicitly with onClose(true). That must still
+  // close every stacked dialog, and log the same event as before.
+  it('closes all levels when the breadcrumb explicitly requests close-all', async () => {
+    mockState = {isTop: true, stack: nestedStack}
+    render(objectDialog({path: nestedPath}))
+
+    await userEvent.click(screen.getByTestId('breadcrumb-close-all'))
+
+    expect(close).toHaveBeenLastCalledWith()
+    expect(log).toHaveBeenLastCalledWith(NestedDialogClosed)
+  })
+
+  // Issue #1: with a single open dialog the header close button closes it completely.
+  it('closes a single open dialog completely when the header close button is clicked', async () => {
+    mockState = {isTop: true, stack: [nestedStack[0]]}
+    render(objectDialog({path: nestedStack[0].path as Path}))
+
+    await userEvent.click(screen.getByTestId('dialog-close'))
+
+    expect(close).toHaveBeenLastCalledWith()
+    expect(log).toHaveBeenLastCalledWith(NestedDialogClosed)
   })
 })
