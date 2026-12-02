@@ -205,18 +205,23 @@ export function EnhancedObjectDialog(props: PopoverProps | DialogProps): React.J
     [isTop, stack, navigateTo, close, telemetry],
   )
 
-  const handleStackedDialogClose = useCallback(
-    (closeAll?: boolean) => {
-      if (!closeAll && stack.length >= 2) {
-        telemetry.log(NestedObjectOpened, {path: 'close_button'})
-        close({toParent: true})
-      } else {
-        telemetry.log(NestedDialogClosed)
-        close()
-      }
-    },
-    [telemetry, close, stack.length],
-  )
+  // Closes one dialog level (or the only dialog). Takes no arguments on purpose: header close
+  // buttons pass their click event to onClose, which must not be mistaken for a close-all request.
+  const handleCloseOneLevel = useCallback(() => {
+    if (stack.length >= 2) {
+      telemetry.log(NestedObjectOpened, {path: 'close_button'})
+      close({toParent: true})
+    } else {
+      telemetry.log(NestedDialogClosed)
+      close()
+    }
+  }, [telemetry, close, stack.length])
+
+  // Closes every open dialog. Only used by callers that ask for it explicitly (breadcrumbs).
+  const handleCloseAll = useCallback(() => {
+    telemetry.log(NestedDialogClosed)
+    close()
+  }, [telemetry, close])
 
   const handleCompleteDialogClose = useCallback(() => {
     if (isInspectOpen) return
@@ -243,11 +248,11 @@ export function EnhancedObjectDialog(props: PopoverProps | DialogProps): React.J
               <DialogBreadcrumbs
                 currentPath={currentPath}
                 onNavigate={navigateTo}
-                onClose={handleStackedDialogClose}
+                onClose={handleCloseAll}
               />
             }
             id={dialogId}
-            onClose={handleStackedDialogClose}
+            onClose={handleCloseOneLevel}
             onDragEnter={onDragEnter}
             onDrop={onDrop}
             width={width}
@@ -271,7 +276,7 @@ export function EnhancedObjectDialog(props: PopoverProps | DialogProps): React.J
       >
         <PopoverDialog
           header={header}
-          onClose={handleStackedDialogClose}
+          onClose={handleCloseOneLevel}
           width={width}
           containerRef={setDocumentScrollElement}
           referenceElement={props.legacy_referenceElement}
